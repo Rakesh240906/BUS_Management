@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Smart Bus Tracking</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.css"/>
+
+<style>
+#map{
+height:600px;
+width:100%;
+}
+</style>
+
+</head>
+
+<body>
+
+<h2>Smart Bus Tracking System</h2>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@latest/dist/leaflet-routing-machine.js"></script>
+
+<script>
+
+// CREATE MAP
+var map = L.map('map').setView([11.0168,76.9558],12);
+
+// TILE LAYER
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+maxZoom:19
+}).addTo(map);
+
+// FIX MAP SIZE
+setTimeout(function(){
+map.invalidateSize();
+},100);
+
+
+// ROUTE CONTROL
+var routingControl = null;
+
+// ROUTE GEOMETRY
+var fullRoute = [];
+
+
+// MULTIPLE BUSES
+var buses = [
+{
+marker: L.circleMarker([11.0168,76.9558],{
+radius:8,
+color:"red"
+}).addTo(map).bindPopup("Bus A"),
+index:0
+},
+{
+marker: L.circleMarker([11.0168,76.9558],{
+radius:8,
+color:"blue"
+}).addTo(map).bindPopup("Bus B"),
+index:80
+},
+{
+marker: L.circleMarker([11.0168,76.9558],{
+radius:8,
+color:"green"
+}).addTo(map).bindPopup("Bus C"),
+index:160
+}
+];
+
+
+
+// LOAD STOPS FROM BACKEND
+function loadStops(){
+
+fetch("http://localhost:8080/routes/1/stops")
+.then(res => res.json())
+.then(data => {
+
+let routePoints = [];
+
+data.forEach(stopData => {
+
+let lat = stopData.stop.latitude;
+let lng = stopData.stop.longitude;
+
+routePoints.push(L.latLng(lat,lng));
+
+L.marker([lat,lng])
+.addTo(map)
+.bindPopup("Stop #" + stopData.stopOrder);
+
+});
+
+
+// REMOVE OLD ROUTE
+if(routingControl){
+map.removeControl(routingControl);
+}
+
+
+// CREATE ROUTE
+routingControl = L.Routing.control({
+
+waypoints: routePoints,
+
+routeWhileDragging:false,
+addWaypoints:false,
+draggableWaypoints:false,
+fitSelectedRoutes:true,
+show:false
+
+}).addTo(map);
+
+
+// WHEN ROUTE READY
+routingControl.on('routesfound', function(e){
+
+let route = e.routes[0].coordinates;
+
+fullRoute = route.map(c => [c.lat,c.lng]);
+
+startBus();
+
+});
+
+});
+
+}
+
+
+
+// BUS MOVEMENT
+function startBus(){
+
+setInterval(function(){
+
+if(fullRoute.length === 0) return;
+
+buses.forEach(bus => {
+
+bus.marker.setLatLng(fullRoute[bus.index]);
+
+bus.index++;
+
+if(bus.index >= fullRoute.length){
+bus.index = 0;
+}
+
+});
+
+},1000);
+
+}
+
+
+
+// ETA PREDICTION (Simple AI Demo)
+function estimateETA(){
+
+if(fullRoute.length === 0) return;
+
+let busPosition = buses[0].marker.getLatLng();
+
+let nextPoint = fullRoute[Math.min(buses[0].index + 50, fullRoute.length-1)];
+
+let distance = map.distance(busPosition,nextPoint);
+
+let speed = 30; // km/h simulated
+
+let etaMinutes = (distance/1000) / speed * 60;
+
+console.log("Predicted arrival:", etaMinutes.toFixed(2),"minutes");
+
+}
+
+
+// LOAD DATA
+loadStops();
+
+// RUN ETA CHECK
+setInterval(estimateETA,10000);
+
+</script>
+
+</body>
+</html>
